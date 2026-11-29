@@ -24,6 +24,7 @@ import { logActivity } from "@/lib/activity";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { FormBuilder } from "@/components/FormBuilder";
+import { matchesScope, ScopeFilter } from "@/components/scope-filter";
 
 
 type FlowDetail = {
@@ -225,6 +226,7 @@ export default function AdminFormsPage() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
+  const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "organization">("all");
 
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
@@ -241,9 +243,9 @@ export default function AdminFormsPage() {
         (statusFilter === "active" && item.is_active) ||
         (statusFilter === "inactive" && !item.is_active);
 
-      return matchesSearch && matchesStatus;
+      return matchesSearch && matchesStatus && matchesScope(item, scopeFilter);
     });
-  }, [items, searchQuery, statusFilter]);
+  }, [items, searchQuery, statusFilter, scopeFilter]);
 
   const activeCount = useMemo(() => items.filter((i) => i.is_active).length, [items]);
   const linkedCount = useMemo(() => items.filter((i) => i.flows && i.flows.length > 0).length, [items]);
@@ -339,6 +341,7 @@ export default function AdminFormsPage() {
             </div>
 
             {/* Status Tabs */}
+            <ScopeFilter value={scopeFilter} onChange={setScopeFilter} />
             <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border text-xs shrink-0">
               <span className="text-muted-foreground px-2 font-medium">Status:</span>
               {(["all", "active", "inactive"] as const).map((st) => (

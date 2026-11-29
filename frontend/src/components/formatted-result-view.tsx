@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { Check, Copy, Code2 } from "lucide-react";
 import { processLlmResult } from "@/lib/result-formatter";
 import { cn } from "@/lib/utils";
@@ -97,8 +98,9 @@ export function FormattedResultView({
           <code>{processed.rawJsonText || content}</code>
         </pre>
       ) : (
-        <div className="text-sm text-foreground max-w-none leading-relaxed">
+        <div className="text-sm text-foreground max-w-none min-w-0 leading-relaxed">
           <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
             components={{
               h1: ({ node, ...props }) => (
                 <h1 className="text-xl font-bold mt-4 mb-3 text-foreground" {...props} />
@@ -127,6 +129,23 @@ export function FormattedResultView({
               strong: ({ node, ...props }) => (
                 <strong className="font-semibold text-foreground" {...props} />
               ),
+              em: ({ node, ...props }) => <em className="italic" {...props} />,
+              a: ({ node, ...props }) => (
+                <a className="text-primary underline underline-offset-2 break-all hover:opacity-80" target="_blank" rel="noreferrer" {...props} />
+              ),
+              table: ({ node, ...props }) => (
+                <div className="my-4 w-full max-w-full overflow-x-auto rounded-lg border border-border">
+                  <table className="w-full min-w-[850px] border-collapse text-left text-xs sm:text-sm" {...props} />
+                </div>
+              ),
+              thead: ({ node, ...props }) => <thead className="bg-muted/70" {...props} />,
+              th: ({ node, ...props }) => (
+                <th className="border-b border-r border-border px-3 py-2.5 font-semibold align-top last:border-r-0 whitespace-normal" {...props} />
+              ),
+              td: ({ node, ...props }) => (
+                <td className="max-w-[28rem] border-b border-r border-border px-3 py-2.5 align-top last:border-r-0 whitespace-normal [overflow-wrap:anywhere]" {...props} />
+              ),
+              tr: ({ node, ...props }) => <tr className="even:bg-muted/30" {...props} />,
               code: ({ node, inline, ...props }: any) =>
                 inline ? (
                   <code

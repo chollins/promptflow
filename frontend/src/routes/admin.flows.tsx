@@ -6,6 +6,7 @@ import { Button, Card, Input } from "@/components/ui-kit";
 import { apiDelete, apiGet, apiPost } from "@/lib/api";
 import { logActivity } from "@/lib/activity";
 import { toast } from "sonner";
+import { matchesScope, ScopeFilter } from "@/components/scope-filter";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
@@ -44,6 +45,8 @@ export default function FlowsCatalog() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [form, setForm] = useState<FlowFormState>(EMPTY_FORM);
+  const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "organization">("all");
+  const filteredItems = items.filter((item) => matchesScope(item, scopeFilter));
 
   async function refresh() {
     const flowData = await apiGet<{ items: FlowItem[] }>("/admin/flows");
@@ -148,13 +151,14 @@ export default function FlowsCatalog() {
             <Workflow className="h-4 w-4" />
             Flows Catalog
           </div>
+          <div className="mb-4"><ScopeFilter value={scopeFilter} onChange={setScopeFilter} /></div>
           {loading ? (
             <div className="text-sm text-muted-foreground">Loading flows...</div>
-          ) : items.length === 0 ? (
-            <div className="text-sm text-muted-foreground">No flows yet.</div>
+          ) : filteredItems.length === 0 ? (
+            <div className="text-sm text-muted-foreground">{items.length === 0 ? "No flows yet." : `No ${scopeFilter} flows found.`}</div>
           ) : (
             <div className="grid gap-3">
-              {items.map((item) => (
+              {filteredItems.map((item) => (
                 <div
                   key={item.id}
                   className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-xl border border-border bg-background p-4 transition-colors hover:bg-muted/40"

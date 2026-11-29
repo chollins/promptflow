@@ -120,7 +120,7 @@ export default function LoginPage() {
         </label>
         {error && <div className="text-sm text-red-600">{error}</div>}
         <Button type="submit" className="w-full" disabled={loading}>
-          {loading ? "Loging in..." : "Login"}
+          {loading ? "Logging in..." : "Login"}
         </Button>
         <div className="text-center">
           <Link to="/forgot-password" className="text-xs text-muted-foreground hover:text-foreground">

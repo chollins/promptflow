@@ -23,6 +23,7 @@ import { apiDelete, apiGet, apiPost } from "@/lib/api";
 import { authService, type AuthUser } from "@/lib/auth";
 import { logActivity } from "@/lib/activity";
 import { toast } from "sonner";
+import { matchesScope, ScopeFilter } from "@/components/scope-filter";
 import {
   Dialog,
   DialogContent,
@@ -90,6 +91,7 @@ export default function FlowsPage() {
   const [flows, setFlows] = useState<UnifiedFlowItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "organization">("all");
 
   // Create Flow Modal
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -372,15 +374,14 @@ export default function FlowsPage() {
   }
 
   const filteredFlows = useMemo(() => {
-    if (!searchQuery.trim()) return flows;
     const q = searchQuery.toLowerCase().trim();
     return flows.filter(
-      (f) =>
+      (f) => matchesScope(f, scopeFilter) && (!q ||
         f.name.toLowerCase().includes(q) ||
         (f.description && f.description.toLowerCase().includes(q)) ||
-        f.id.toLowerCase().includes(q)
+        f.id.toLowerCase().includes(q))
     );
-  }, [flows, searchQuery]);
+  }, [flows, searchQuery, scopeFilter]);
 
   const filteredOrganizations = useMemo(() => {
     if (!orgSearchQuery.trim()) return organizations;
@@ -438,7 +439,8 @@ export default function FlowsPage() {
         />
 
         {/* Search bar */}
-        <div className="relative max-w-md">
+        <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
+        <div className="relative max-w-md flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             value={searchQuery}
@@ -455,6 +457,8 @@ export default function FlowsPage() {
             </button>
           )}
         </div>
+        <ScopeFilter value={scopeFilter} onChange={setScopeFilter} />
+        </div>
 
         {/* Flows List */}
         {loading ? (
@@ -466,16 +470,18 @@ export default function FlowsPage() {
           <Card className="p-8 text-center">
             <Workflow className="mx-auto h-8 w-8 text-muted-foreground mb-3 opacity-60" />
             <div className="font-medium text-foreground">
-              {searchQuery ? "No matching flows found" : "No flows available"}
+              {searchQuery || scopeFilter !== "all" ? "No matching flows found" : "No flows available"}
             </div>
             <p className="mt-1 text-sm text-muted-foreground max-w-sm mx-auto">
               {searchQuery
                 ? `No flows matched "${searchQuery}". Clear your search to see all flows.`
+                : scopeFilter !== "all"
+                  ? `No ${scopeFilter} flows are available. Choose another scope to see more.`
                 : isSuperadmin
                   ? "Get started by creating a new flow or importing forms from markdown."
                   : "No flows are currently assigned to your organization."}
             </p>
-            {canCreateFlow && !searchQuery && (
+            {canCreateFlow && !searchQuery && scopeFilter === "all" && (
               <Button
                 onClick={() => {
                   setForm(EMPTY_FORM);

@@ -51,6 +51,7 @@ import { apiGet } from "@/lib/api";
 import { authService } from "@/lib/auth";
 import { logActivity } from "@/lib/activity";
 import { toast } from "sonner";
+import { matchesScope, ScopeFilter } from "@/components/scope-filter";
 
 type OrgFormItem = {
   id: string;
@@ -99,6 +100,7 @@ export default function FormsPage() {
   const [orgForms, setOrgForms] = useState<OrgFormItem[]>([]);
   const [loadingOrg, setLoadingOrg] = useState(true);
   const [orgSearch, setOrgSearch] = useState("");
+  const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "organization">("all");
 
   const isOrgAdmin = currentUser?.role === "admin";
   const isSuperadmin = currentUser?.role === "superadmin";
@@ -158,13 +160,12 @@ export default function FormsPage() {
   // Filtered Organization Forms
   const filteredOrgForms = useMemo(() => {
     const q = orgSearch.toLowerCase().trim();
-    if (!q) return orgForms;
     return orgForms.filter(
-      (f) =>
+      (f) => matchesScope(f, scopeFilter) && (!q ||
         f.name.toLowerCase().includes(q) ||
-        (f.description && f.description.toLowerCase().includes(q))
+        (f.description && f.description.toLowerCase().includes(q)))
     );
-  }, [orgForms, orgSearch]);
+  }, [orgForms, orgSearch, scopeFilter]);
 
   // Filtered Personal Forms
   const filteredPersonalForms = useMemo(() => {
@@ -550,6 +551,7 @@ export default function FormsPage() {
                   </button>
                 )}
               </div>
+              <ScopeFilter value={scopeFilter} onChange={setScopeFilter} />
 
               {(isOrgAdmin || isSuperadmin) && (
                 <Button
