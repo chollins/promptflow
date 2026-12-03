@@ -72,12 +72,34 @@ export function FormRunner({ formId, onDebugSnapshot }: FormRunnerProps) {
     return sortModelsWithFavorites(modelsList, favoriteIds);
   }, [modelsList, favoriteIds]);
 
+  const configuredModel = useMemo(() => {
+    if (!form?.model) return null;
+    const provider = form.model.provider || "openai";
+    const name = form.model.name || "gpt-4o-mini";
+    const matchingModel = modelsList.find(
+      (model) => model.provider === provider && (model.id === name || model.name === name),
+    );
+    return matchingModel || {
+      id: name,
+      name,
+      provider,
+      category: provider === "leonardo" ? "image" : "text",
+    };
+  }, [form, modelsList]);
+
+  const selectableModels = useMemo(() => {
+    if (!configuredModel || modelsList.some((model) => model.id === configuredModel.id)) {
+      return prioritizedModels;
+    }
+    return [configuredModel, ...prioritizedModels];
+  }, [configuredModel, modelsList, prioritizedModels]);
+
   // Default to favorite model if there is one; if no favorite, default to gpt-4o
   useEffect(() => {
     if (!hasUserSelectedModel) {
-      setSelectedModel(getDefaultModelId(favoriteIds, modelsList));
+      setSelectedModel(configuredModel?.id || getDefaultModelId(favoriteIds, modelsList));
     }
-  }, [favoriteIds, modelsList, hasUserSelectedModel]);
+  }, [favoriteIds, modelsList, hasUserSelectedModel, configuredModel]);
 
   useEffect(() => {
     Promise.all([
@@ -108,8 +130,6 @@ export function FormRunner({ formId, onDebugSnapshot }: FormRunnerProps) {
       .then((data) => {
         if (!active) return;
         setForm(data);
-        const defaultMod = getDefaultModelId(getFavoriteModelIds(), modelsList);
-        setSelectedModel(defaultMod);
         logActivity("viewed form", data.name);
         setIsExecuted(false);
         setDebug(null);
@@ -135,11 +155,16 @@ export function FormRunner({ formId, onDebugSnapshot }: FormRunnerProps) {
     setValues(nextValues);
     try {
       const targetFormId = formId || form.id;
+      const selected = modelsList.find((model) => model.id === selectedModel) || configuredModel;
       const response = await apiPost<FormExecuteResult>(
         `/forms/${targetFormId}/execute`,
         {
           values: nextValues,
-          model_override: selectedModel,
+          model_override: selected ? {
+            provider: selected.provider,
+            name: selected.id,
+            temperature: form.model?.temperature,
+          } : undefined,
         },
       );
 
@@ -193,15 +218,15 @@ export function FormRunner({ formId, onDebugSnapshot }: FormRunnerProps) {
     });
 
   return (
-    <div className="space-y-6">
-      <Card className="p-5">
+    <div className="min-w-0 space-y-4 sm:space-y-6">
+      <Card className="min-w-0 p-4 sm:p-5">
         <DynamicForm
           form={form}
           values={values}
           onValuesChange={setValues}
         />
 
-        <div className="flex items-center gap-2 pt-2">
+        <div className="flex flex-col items-stretch gap-2 pt-2 sm:flex-row sm:items-center">
           <Select
             value={selectedModel}
             onValueChange={(val) => {
@@ -209,10 +234,10 @@ export function FormRunner({ formId, onDebugSnapshot }: FormRunnerProps) {
               setHasUserSelectedModel(true);
             }}
           >
-            <SelectTrigger className="min-w-[190px] max-w-[320px] h-10 text-xs [&>span]:flex [&>span]:items-center [&>span]:gap-1.5 [&>span]:truncate">
+            <SelectTrigger className="w-full min-w-0 max-w-full h-10 text-xs [&>span]:flex [&>span]:items-center [&>span]:gap-1.5 [&>span]:truncate sm:w-auto sm:min-w-[190px] sm:max-w-[320px]">
               <SelectValue placeholder="Model">
                 {(() => {
-                  const selectedObj = modelsList.find((m) => m.id === selectedModel);
+                  const selectedObj = selectableModels.find((m) => m.id === selectedModel);
                   if (!selectedObj) return undefined;
                   const isFav = favoriteIds.includes(selectedModel);
                   return (
@@ -236,7 +261,7 @@ export function FormRunner({ formId, onDebugSnapshot }: FormRunnerProps) {
               </SelectValue>
             </SelectTrigger>
             <SelectContent className="max-h-60 overflow-y-auto">
-              {prioritizedModels.map((m) => {
+              {selectableModels.map((m) => {
                 const isFav = favoriteIds.includes(m.id);
                 const displayTitle = m.custom_label ? `${m.custom_label} (${m.name})` : m.name;
                 return (
@@ -274,7 +299,7 @@ export function FormRunner({ formId, onDebugSnapshot }: FormRunnerProps) {
             variant="primary"
             onClick={() => void runForm(values)}
             disabled={running || !hasRequiredValues}
-            className="gap-2 bg-black text-white hover:bg-black/90"
+            className="w-full justify-center gap-2 bg-black text-white hover:bg-black/90 sm:w-auto"
           >
             {running ? (
               <>
@@ -297,17 +322,17 @@ export function FormRunner({ formId, onDebugSnapshot }: FormRunnerProps) {
       </Card>
 
       {prompt && (
-        <Card className="p-5">
+        <Card className="min-w-0 p-4 sm:p-5">
           <div className="text-sm font-medium">Rendered prompt</div>
-          <pre className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-4 text-sm">
+          <pre className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted p-3 text-sm sm:p-4">
             {prompt}
           </pre>
         </Card>
       )}
 
       {result && (
-        <Card className="p-5 space-y-3">
-          <div className="flex items-center justify-between">
+        <Card className="min-w-0 space-y-3 p-4 sm:p-5">
+          <div className="flex flex-col items-start justify-between gap-2 sm:flex-row sm:items-center">
             <div className="text-sm font-medium">LLM result</div>
             <div className="flex items-center gap-2">
               <ExportDropdown title={form?.name || "Form Output"} text={result} />
@@ -335,7 +360,7 @@ export function FormRunner({ formId, onDebugSnapshot }: FormRunnerProps) {
               </Button>
             </div>
           </div>
-          <div className="rounded-lg border border-border bg-background p-4">
+          <div className="min-w-0 overflow-hidden rounded-lg border border-border bg-background p-3 sm:p-4">
             <FormattedResultView content={result} />
           </div>
         </Card>

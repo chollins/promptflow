@@ -59,8 +59,9 @@ type OrgFormItem = {
   description?: string | null;
   version: string;
   fields: Array<{ id: string; type: string }>;
-  scope?: "organization" | "global";
+  scope?: "organization" | "global" | "personal";
   organization_id?: string | null;
+  created_by_user_id?: string | null;
 };
 
 const DEFAULT_PERSONAL_FORM_JSON = {
@@ -100,7 +101,7 @@ export default function FormsPage() {
   const [orgForms, setOrgForms] = useState<OrgFormItem[]>([]);
   const [loadingOrg, setLoadingOrg] = useState(true);
   const [orgSearch, setOrgSearch] = useState("");
-  const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "organization">("all");
+  const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "organization" | "personal">("all");
 
   const isOrgAdmin = currentUser?.role === "admin";
   const isSuperadmin = currentUser?.role === "superadmin";
@@ -551,7 +552,7 @@ export default function FormsPage() {
                   </button>
                 )}
               </div>
-              <ScopeFilter value={scopeFilter} onChange={setScopeFilter} />
+              <ScopeFilter value={scopeFilter} onChange={setScopeFilter} includePersonal />
 
               {(isOrgAdmin || isSuperadmin) && (
                 <Button
@@ -590,7 +591,11 @@ export default function FormsPage() {
                         <div className="font-semibold text-foreground text-sm line-clamp-1 group-hover:text-primary transition-colors">
                           {form.name}
                         </div>
-                        {form.scope === "organization" || form.organization_id ? (
+                        {form.scope === "personal" || form.created_by_user_id ? (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20 shrink-0">
+                            Personal
+                          </span>
+                        ) : form.scope === "organization" || form.organization_id ? (
                           <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-primary/10 text-primary border border-primary/20 shrink-0">
                             Organization
                           </span>

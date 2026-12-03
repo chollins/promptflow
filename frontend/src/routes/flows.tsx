@@ -52,8 +52,9 @@ export type UnifiedFlowItem = {
   runtime?: { mode: "guided" | "automatic"; default_review_required: boolean };
   steps?: Array<{ id: string; name: string; sequence: number }>;
   is_active?: boolean;
-  scope?: "organization" | "global";
+  scope?: "organization" | "global" | "personal";
   organization_id?: string | null;
+  created_by_user_id?: string | null;
 };
 
 type OrganizationItem = {
@@ -91,7 +92,7 @@ export default function FlowsPage() {
   const [flows, setFlows] = useState<UnifiedFlowItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
-  const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "organization">("all");
+  const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "organization" | "personal">("all");
 
   // Create Flow Modal
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -124,8 +125,8 @@ export default function FlowsPage() {
     if (role === "superadmin" || role === "admin") {
       try {
         const [adminRes, runtimeRes] = await Promise.all([
-          apiGet<{ items: Array<{ id: string; name: string; slug: string; description: string | null; is_active: boolean; scope?: "organization" | "global"; organization_id?: string | null }> }>("/admin/flows"),
-          apiGet<{ items: Array<{ id: string; name: string; version: string; description: string; steps: any[]; runtime?: any; scope?: "organization" | "global"; organization_id?: string | null }> }>("/flows").catch(() => ({ items: [] })),
+          apiGet<{ items: Array<{ id: string; name: string; slug: string; description: string | null; is_active: boolean; scope?: "organization" | "global" | "personal"; organization_id?: string | null; created_by_user_id?: string | null }> }>("/admin/flows"),
+          apiGet<{ items: Array<{ id: string; name: string; version: string; description: string; steps: any[]; runtime?: any; scope?: "organization" | "global" | "personal"; organization_id?: string | null; created_by_user_id?: string | null }> }>("/flows").catch(() => ({ items: [] })),
         ]);
 
         const normalizeKey = (str?: string | null) =>
@@ -289,9 +290,7 @@ export default function FlowsPage() {
       toast.success(`Flow "${deleteTarget.name || targetId}" deleted`);
       logActivity("deleted flow", deleteTarget.name || targetId);
     } catch (err) {
-      // If delete fails on backend (already deleted or empty), remove locally
-      setFlows((prev) => prev.filter((f) => f !== deleteTarget));
-      toast.success(`Flow "${deleteTarget.name || targetId}" removed`);
+      toast.error(err instanceof Error ? err.message : "Failed to delete flow");
     } finally {
       setDeleting(false);
       setDeleteTarget(null);
@@ -457,7 +456,7 @@ export default function FlowsPage() {
             </button>
           )}
         </div>
-        <ScopeFilter value={scopeFilter} onChange={setScopeFilter} />
+        <ScopeFilter value={scopeFilter} onChange={setScopeFilter} includePersonal />
         </div>
 
         {/* Flows List */}
@@ -509,7 +508,11 @@ export default function FlowsPage() {
                         <span className="font-semibold text-foreground text-base tracking-tight">
                           {flow.name}
                         </span>
-                        {flow.scope === "organization" || flow.organization_id ? (
+                        {flow.scope === "personal" || flow.created_by_user_id ? (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20 shrink-0">
+                            My flow
+                          </span>
+                        ) : flow.scope === "organization" || flow.organization_id ? (
                           <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-primary/10 text-primary border border-primary/20 shrink-0">
                             Organization
                           </span>
@@ -565,7 +568,7 @@ export default function FlowsPage() {
                       </Button>
 
                       {/* Share button */}
-                      {canShareFlow && (
+                      {canShareFlow && flow.scope !== "personal" && !flow.created_by_user_id && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -580,6 +583,33 @@ export default function FlowsPage() {
                           <span className="hidden sm:inline">Share</span>
                         </Button>
                       )}
+
+                      {!isSuperadmin && !isOrgAdmin &&
+                        flow.scope === "personal" &&
+                        flow.created_by_user_id === currentUser?.id &&
+                        canCreateFlow && (
+                          <Button asChild variant="secondary" size="sm" className="gap-1.5 font-medium">
+                            <Link to={`/admin/flows/${flow.dbId || flow.id}`}>
+                              <Edit3 className="h-3.5 w-3.5" />
+                              <span>Edit</span>
+                            </Link>
+                          </Button>
+                        )}
+
+                      {!isSuperadmin && !isOrgAdmin &&
+                        flow.scope === "personal" &&
+                        flow.created_by_user_id === currentUser?.id && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setDeleteTarget(flow)}
+                            className="text-muted-foreground hover:text-destructive hover:bg-destructive/10 px-2"
+                            title="Delete personal flow"
+                            aria-label={`Delete ${flow.name}`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
 
                       {/* Admin actions: Edit | Access | Delete */}
                       {(isSuperadmin || isOrgAdmin) && (

@@ -15,14 +15,17 @@ import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
 import { logActivity } from "@/lib/activity";
 import { toast } from "sonner";
 import { FormBuilder } from "@/components/FormBuilder";
+import { authService } from "@/lib/auth";
+import { getPersonalForms } from "@/lib/personal-forms";
 
-type FormItem = { id: string; name: string; slug: string };
+type FormItem = { id: string; name: string; slug: string; created_by_user_id?: string | null };
 
 type FlowStepItem = {
   flow_id: string;
   form_id: string;
   form_name: string | null;
   form_slug: string | null;
+  form_created_by_user_id?: string | null;
   step_number: number;
   is_required: boolean;
 };
@@ -42,8 +45,9 @@ type FlowDetail = {
   model_configuration?: FlowModelConfig | null;
   is_active: boolean;
   steps: FlowStepItem[];
-  scope?: "organization" | "global";
+  scope?: "organization" | "global" | "personal";
   organization_id?: string | null;
+  created_by_user_id?: string | null;
 };
 
 export default function EditFlowPage() {
@@ -51,6 +55,8 @@ export default function EditFlowPage() {
   const navigate = useNavigate();
 
   const [detail, setDetail] = useState<FlowDetail | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [forms, setForms] = useState<FormItem[]>([]);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -71,11 +77,36 @@ export default function EditFlowPage() {
   const [newFormActive, setNewFormActive] = useState(true);
   const [creatingForm, setCreatingForm] = useState(false);
 
-  async function loadDetail() {
-    const [data, formData] = await Promise.all([
-      apiGet<FlowDetail>(`/admin/flows/${id}`),
-      apiGet<{ items: FormItem[] }>("/admin/forms"),
-    ]);
+  async function loadDetail(ownerId: string | null = currentUserId) {
+    const data = await apiGet<FlowDetail>(`/admin/flows/${id}`);
+    let formData = await apiGet<{ items: FormItem[] }>("/admin/forms");
+
+    // My Forms are browser-local. Copy any missing forms into private database records
+    // the first time their owner opens a personal flow, so they can be added as steps.
+    if (data.scope === "personal" && ownerId) {
+      const existingSlugs = new Set(formData.items.map((form) => form.slug));
+      const localForms = getPersonalForms(ownerId);
+      let importedAny = false;
+      for (const localForm of localForms) {
+        const slug = `personal-${ownerId}-${localForm.id}`.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+        if (existingSlugs.has(slug)) continue;
+        try {
+          await apiPost("/admin/forms", {
+            name: localForm.name,
+            description: localForm.description || "",
+            content_json: localForm.content_json,
+            is_active: true,
+            slug,
+          });
+          existingSlugs.add(slug);
+          importedAny = true;
+        } catch (err) {
+          console.warn(`Could not import personal form '${localForm.name}' into the flow composer.`, err);
+        }
+      }
+      if (importedAny) formData = await apiGet<{ items: FormItem[] }>("/admin/forms");
+    }
+
     setDetail(data);
     setName(data.name);
     setDescription(data.description || "");
@@ -90,7 +121,16 @@ export default function EditFlowPage() {
   }
 
   useEffect(() => {
-    loadDetail().catch((err: Error) => toast.error(err.message));
+    let active = true;
+    authService.getMe().then((user) => {
+      if (!active) return;
+      setCurrentUserId(user.id);
+      setIsAdmin(user.role === "admin" || user.role === "superadmin");
+      return loadDetail(user.id);
+    }).catch((err: Error) => {
+      if (active) toast.error(err.message || "Failed to load flow contents");
+    });
+    return () => { active = false; };
   }, [id]);
 
   async function handleSave() {
@@ -214,7 +254,7 @@ export default function EditFlowPage() {
         <div className="mb-6">
           <Button
             variant="ghost"
-            onClick={() => void navigate("/admin/flows")}
+            onClick={() => void navigate(isAdmin ? "/admin/flows" : "/flows")}
             className="gap-2 -ml-3 text-muted-foreground hover:text-foreground"
           >
             <ArrowLeft className="h-4 w-4" /> Back to flows
@@ -225,7 +265,11 @@ export default function EditFlowPage() {
           title={
             <div className="flex items-center gap-2 flex-wrap">
               <span>{name || "Edit Flow"}</span>
-              {detail?.scope === "organization" || detail?.organization_id ? (
+              {detail?.scope === "personal" || detail?.created_by_user_id ? (
+                <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20">
+                  Personal Flow
+                </span>
+              ) : detail?.scope === "organization" || detail?.organization_id ? (
                 <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-primary/10 text-primary border border-primary/20">
                   Organization Flow
                 </span>
@@ -323,9 +367,11 @@ export default function EditFlowPage() {
                         <option key={f.id} value={f.id}>{f.name}</option>
                       ))}
                     </select>
-                    <Button variant="secondary" className="px-3 shrink-0" onClick={() => setModalOpen(true)}>
-                      <Plus className="h-4 w-4 mr-1" /> New Form
-                    </Button>
+                    {(isAdmin || detail?.scope === "personal") && (
+                      <Button variant="secondary" className="px-3 shrink-0" onClick={() => setModalOpen(true)}>
+                        <Plus className="h-4 w-4 mr-1" /> New Form
+                      </Button>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-end">
@@ -374,13 +420,15 @@ export default function EditFlowPage() {
                         <td className="px-3 py-2">{step.is_required ? "Yes" : "No"}</td>
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => void navigate(`/admin/forms/${step.form_id}`)}
-                            >
-                              <Edit className="h-3.5 w-3.5" />
-                            </Button>
+                            {(isAdmin || step.form_created_by_user_id === currentUserId) && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => void navigate(`/admin/forms/${step.form_id}`)}
+                              >
+                                <Edit className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
                             <Button
                               variant="ghost"
                               size="sm"

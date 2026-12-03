@@ -6,10 +6,10 @@ export function useCurrentUserId(): string | null {
 
   useEffect(() => {
     let active = true;
-    apiGet<{ user: { id: string } }>("/auth/me")
+    apiGet<{ id: string }>("/auth/me")
       .then((data) => {
-        if (active && data?.user?.id) {
-          setUserId(data.user.id);
+        if (active && data?.id) {
+          setUserId(data.id);
         }
       })
       .catch(() => {

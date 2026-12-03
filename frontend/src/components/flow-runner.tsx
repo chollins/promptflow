@@ -306,6 +306,30 @@ export function FlowRunner({ flowId, onDebugSnapshot }: FlowRunnerProps) {
 
   const currentForm = currentStep ? forms[currentStep.prompt_form_id] : undefined;
 
+  // Use the active form's saved model as the flow runner default. The user can
+  // still choose an override from the model selector.
+  useEffect(() => {
+    if (!currentForm?.model) return;
+    const provider = currentForm.model.provider || "openai";
+    const name = currentForm.model.name || "gpt-4o-mini";
+    const configured = modelsList.find(
+      (model) => model.provider === provider && (model.id === name || model.name === name),
+    ) || {
+      id: name,
+      name,
+      provider,
+      category: provider === "leonardo" ? "image" : "text",
+    };
+
+    if (!modelsList.some((model) => model.id === configured.id && model.provider === provider)) {
+      setModelsList((previous) => {
+        if (previous.some((model) => model.id === configured.id && model.provider === provider)) return previous;
+        return [configured, ...previous];
+      });
+    }
+    if (!hasUserSelectedModel) setSelectedModel(configured.id);
+  }, [currentForm, modelsList, hasUserSelectedModel]);
+
   useEffect(() => {
     if (!currentStep || forms[currentStep.prompt_form_id]) return;
     const formKey = currentStep.prompt_form_id;
@@ -469,7 +493,7 @@ export function FlowRunner({ flowId, onDebugSnapshot }: FlowRunnerProps) {
         model_override: {
           provider: currentModelObj?.provider || "openai",
           name: selectedModel,
-          temperature: 0.7,
+          temperature: currentForm?.model?.temperature ?? 0.7,
         },
       });
       const executed = response.steps[0];
@@ -617,13 +641,13 @@ export function FlowRunner({ flowId, onDebugSnapshot }: FlowRunnerProps) {
   const finalOutputText = stepResult || (stepResults.length > 0 ? stepResults[stepResults.length - 1]?.result : "");
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-4 sm:space-y-5">
       {/* Header progress card */}
-      <Card className="p-5">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="text-lg font-semibold">{flow.name}</div>
-            {flow.description && <p className="mt-1 text-sm text-muted-foreground">{flow.description}</p>}
+      <Card className="min-w-0 p-4 sm:p-5">
+        <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:gap-4">
+          <div className="min-w-0">
+            <div className="break-words text-lg font-semibold">{flow.name}</div>
+            {flow.description && <p className="mt-1 break-words text-sm text-muted-foreground">{flow.description}</p>}
           </div>
           <Badge tone="neutral">
             {isFlowCompleted ? totalStepCount : currentStepIndex + 1} / {totalStepCount}
@@ -678,8 +702,8 @@ export function FlowRunner({ flowId, onDebugSnapshot }: FlowRunnerProps) {
 
       {/* View Switch: Flow Complete View vs Step Execution View */}
       {isFlowCompleted ? (
-        <Card className="p-6 space-y-6 border-emerald-500/20 bg-emerald-500/5">
-          <div className="flex items-center justify-between border-b border-border/60 pb-4">
+      <Card className="min-w-0 space-y-5 border-emerald-500/20 bg-emerald-500/5 p-4 sm:space-y-6 sm:p-6">
+          <div className="flex flex-col items-start justify-between gap-3 border-b border-border/60 pb-4 sm:flex-row sm:items-center">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-600 text-white shadow-xs">
                 <Check className="h-5 w-5" />
@@ -732,13 +756,13 @@ export function FlowRunner({ flowId, onDebugSnapshot }: FlowRunnerProps) {
               </div>
             </div>
 
-            <div className="rounded-xl border border-border bg-background p-6 shadow-xs overflow-hidden">
+            <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-background p-4 shadow-xs sm:p-6">
               <FormattedResultView content={finalOutputText} />
             </div>
           </div>
 
               {/* Actions: Previous, Restart Flow */}
-              <div className="flex items-center justify-between border-t border-border pt-4">
+              <div className="flex flex-col gap-2 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
                 <Button
                   variant="ghost"
                   onClick={goToPrevious}
@@ -770,11 +794,11 @@ export function FlowRunner({ flowId, onDebugSnapshot }: FlowRunnerProps) {
             </Card>
             ) : (
             /* Main step card */
-            <Card className="p-6 space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
+            <Card className="min-w-0 space-y-5 p-4 sm:space-y-6 sm:p-6">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
                   <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1">Step {currentStepIndex + 1}</div>
-                  <div className="text-xl font-semibold">{currentStep.name}</div>
+                  <div className="break-words text-lg font-semibold sm:text-xl">{currentStep.name}</div>
                 </div>
                 {isExecuted && (
                   <Badge tone="neutral">
@@ -808,8 +832,8 @@ export function FlowRunner({ flowId, onDebugSnapshot }: FlowRunnerProps) {
                   <summary className="cursor-pointer text-xs uppercase tracking-wide text-muted-foreground hover:text-foreground select-none">
                     Rendered prompt
                   </summary>
-                  <div className="mt-2 rounded-lg border border-border bg-muted/30 p-4">
-                    <pre className="whitespace-pre-wrap text-sm">{stepPrompt}</pre>
+                  <div className="mt-2 rounded-lg border border-border bg-muted/30 p-3 sm:p-4">
+                    <pre className="whitespace-pre-wrap break-words text-sm">{stepPrompt}</pre>
                   </div>
                 </details>
               )}
@@ -836,7 +860,7 @@ export function FlowRunner({ flowId, onDebugSnapshot }: FlowRunnerProps) {
 
                   {detailsOpen && (
                     <div className="space-y-3 pt-1">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-col items-start justify-between gap-2 sm:flex-row sm:items-center">
                         <div className="text-xs text-muted-foreground">
                           Step execution details
                         </div>
@@ -858,7 +882,7 @@ export function FlowRunner({ flowId, onDebugSnapshot }: FlowRunnerProps) {
                           className="font-mono text-sm"
                         />
                       ) : (
-                        <div className="rounded-xl border border-border bg-muted/20 p-5 overflow-hidden">
+                        <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-muted/20 p-3 sm:p-5">
                           <FormattedResultView content={stepResult} />
                         </div>
                       )}
@@ -881,7 +905,7 @@ export function FlowRunner({ flowId, onDebugSnapshot }: FlowRunnerProps) {
                 </Button>
 
                 {/* Model Select + Submit Button + Next Button */}
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <div className="flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center">
                   <Select
                     value={selectedModel}
                     onValueChange={(val) => {

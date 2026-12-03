@@ -8,6 +8,7 @@ from uuid import uuid4
 logger = logging.getLogger(__name__)
 
 from flask import Blueprint, jsonify, request, session
+from sqlalchemy import or_
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from extensions import db
@@ -368,12 +369,16 @@ def _require_flow_access(flow_id: str):
     current_user, error = _require_auth()
     if error:
         return None, error
-    if current_user.role.name == "superadmin":
-        return current_user, None
-        
     flow = Flow.query.filter((Flow.id == flow_id) | (Flow.slug == flow_id)).first()
     if not flow:
         return None, (jsonify({"error": "Flow not found"}), 404)
+
+    if flow.created_by_user_id:
+        if flow.created_by_user_id == current_user.id:
+            return current_user, None
+        return None, (jsonify({"error": "Forbidden"}), 403)
+    if current_user.role.name == "superadmin":
+        return current_user, None
 
     if flow.organization_id and flow.organization_id == current_user.organization_id:
         return current_user, None
@@ -391,12 +396,16 @@ def _require_form_access(form_id: str):
     current_user, error = _require_auth()
     if error:
         return None, error
-    if current_user.role.name == "superadmin":
-        return current_user, None
-        
     form = find_form_by_id_or_slug(form_id)
     if not form:
         return None, (jsonify({"error": "Form not found"}), 404)
+
+    if form.created_by_user_id:
+        if form.created_by_user_id == current_user.id:
+            return current_user, None
+        return None, (jsonify({"error": "Forbidden"}), 403)
+    if current_user.role.name == "superadmin":
+        return current_user, None
 
     if form.organization_id and form.organization_id == current_user.organization_id:
         return current_user, None
@@ -406,6 +415,9 @@ def _require_form_access(form_id: str):
             organization_id=current_user.organization_id
         ).all()
     }
+    allowed_flow_ids.update(
+        flow.id for flow in Flow.query.filter_by(created_by_user_id=current_user.id).all()
+    )
     allowed_flows = Flow.query.filter(Flow.id.in_(allowed_flow_ids)).all()
     
     for flow in allowed_flows:
@@ -466,9 +478,14 @@ def user_can_create_flows(user: User | None) -> bool:
     role = user.role.name if user.role else ""
     if role in ["admin", "superadmin"]:
         return True
-    if user.can_create_flows is not None:
-        return user.can_create_flows
-    if user.organization and getattr(user.organization, "allow_user_create_flows", False):
+    org = user.organization
+    if not org and user.organization_id:
+        org = Organization.query.get(user.organization_id)
+    # If config in organization is checked, this will override the member-level
+    if org and getattr(org, "allow_user_create_flows", False):
+        return True
+    # If config in organization is unchecked, config in user can override this
+    if getattr(user, "can_create_flows", None) is True:
         return True
     return False
 
@@ -479,11 +496,39 @@ def user_can_share_flows(user: User | None) -> bool:
     role = user.role.name if user.role else ""
     if role in ["admin", "superadmin"]:
         return True
-    if user.can_share_flows is not None:
-        return user.can_share_flows
-    if user.organization and getattr(user.organization, "allow_user_share_flows", False):
+    org = user.organization
+    if not org and user.organization_id:
+        org = Organization.query.get(user.organization_id)
+    # If config in organization is checked, this will override the member-level
+    if org and getattr(org, "allow_user_share_flows", False):
+        return True
+    # If config in organization is unchecked, config in user can override this
+    if getattr(user, "can_share_flows", None) is True:
         return True
     return False
+
+
+def user_can_manage_flow(user: User | None, flow: Flow) -> bool:
+    """Flow creators may compose their personal flows and authorized org flows."""
+    if not user:
+        return False
+    role = user.role.name if user.role else ""
+    if flow.created_by_user_id:
+        return flow.created_by_user_id == user.id and user_can_create_flows(user)
+    if role == "superadmin":
+        return True
+    if not flow.organization_id or flow.organization_id != user.organization_id:
+        return False
+    return role == "admin" or user_can_create_flows(user)
+
+
+def user_can_manage_form(user: User | None, form: Form) -> bool:
+    if not user:
+        return False
+    role = user.role.name if user.role else ""
+    if form.created_by_user_id:
+        return form.created_by_user_id == user.id and user_can_create_flows(user)
+    return role in ["admin", "superadmin"] and (role == "superadmin" or form.organization_id == user.organization_id)
 
 
 @api.get("/api/auth/me")
@@ -695,10 +740,11 @@ def list_forms():
         f_id = f.get("id")
         db_f = db_forms.get(f_id)
         f["organization_id"] = db_f.organization_id if db_f else None
-        f["scope"] = "organization" if (db_f and db_f.organization_id) else "global"
+        f["created_by_user_id"] = db_f.created_by_user_id if db_f else None
+        f["scope"] = "personal" if (db_f and db_f.created_by_user_id) else ("organization" if (db_f and db_f.organization_id) else "global")
     
     if current_user.role.name == "superadmin":
-        items = all_forms
+        items = [f for f in all_forms if not f.get("created_by_user_id") or f.get("created_by_user_id") == current_user.id]
     else:
         org_form_slugs = {
             f.slug for f in Form.query.filter_by(organization_id=current_user.organization_id).all()
@@ -709,6 +755,9 @@ def list_forms():
                 organization_id=current_user.organization_id
             ).all()
         } if current_user.organization_id else set()
+        allowed_flow_ids.update(
+            flow.id for flow in Flow.query.filter_by(created_by_user_id=current_user.id).all()
+        )
         allowed_flows = Flow.query.filter(Flow.id.in_(allowed_flow_ids)).all() if allowed_flow_ids else []
         
         allowed_form_slugs = set(org_form_slugs)
@@ -731,8 +780,9 @@ def get_form(form_id: str):
         form = load_form(form_id)
         db_f = find_form_by_id_or_slug(form_id)
         data = form.model_dump()
-        data["scope"] = "organization" if (db_f and db_f.organization_id) else "global"
+        data["scope"] = "personal" if (db_f and db_f.created_by_user_id) else ("organization" if (db_f and db_f.organization_id) else "global")
         data["organization_id"] = db_f.organization_id if db_f else None
+        data["created_by_user_id"] = db_f.created_by_user_id if db_f else None
         return jsonify(data)
     except FormNotFoundError:
         return (
@@ -782,13 +832,18 @@ def _resolve_form_content(form: Form) -> str | None:
 
 @api.get("/api/admin/forms/<form_id>")
 def admin_form_detail(form_id: str):
-    current_user, error = _require_admin()
+    current_user, error = _require_auth()
     if error:
         return error
     form = find_form_by_id_or_slug(form_id)
     if not form:
         return jsonify({"error": "Form not found"}), 404
     role_name = current_user.role.name if current_user.role else ""
+    if form.created_by_user_id:
+        if not user_can_manage_form(current_user, form):
+            return jsonify({"error": "Forbidden"}), 403
+    elif role_name not in ["admin", "superadmin"]:
+        return jsonify({"error": "Forbidden: You can only edit your own forms."}), 403
     if role_name != "superadmin" and form.organization_id and form.organization_id != current_user.organization_id:
         return jsonify({"error": "Forbidden: Access to this form is restricted to its organization."}), 403
     return jsonify(
@@ -800,8 +855,9 @@ def admin_form_detail(form_id: str):
             "content_json": _resolve_form_content(form),
             "file_path": form.file_path,
             "is_active": form.is_active,
-            "scope": "organization" if form.organization_id else "global",
+            "scope": "personal" if form.created_by_user_id else ("organization" if form.organization_id else "global"),
             "organization_id": form.organization_id,
+            "created_by_user_id": form.created_by_user_id,
             "created_at": form.created_at.isoformat() if form.created_at else None,
             "updated_at": form.updated_at.isoformat() if form.updated_at else None,
         }
@@ -810,16 +866,26 @@ def admin_form_detail(form_id: str):
 
 @api.get("/api/admin/forms")
 def admin_forms():
-    current_user, error = _require_admin()
+    current_user, error = _require_auth()
     if error:
         return error
     role_name = current_user.role.name if current_user.role else ""
+    if role_name not in ["admin", "superadmin"] and not user_can_create_flows(current_user):
+        return jsonify({"error": "Forbidden: Flow creation permission required."}), 403
     if role_name == "superadmin":
-        forms = Form.query.all()
-    else:
         forms = Form.query.filter(
-            (Form.organization_id == current_user.organization_id) | (Form.organization_id.is_(None))
+            or_(Form.created_by_user_id.is_(None), Form.created_by_user_id == current_user.id)
         ).all()
+    elif role_name == "admin":
+        forms = Form.query.filter(
+            or_(
+                Form.organization_id == current_user.organization_id,
+                (Form.organization_id.is_(None) & Form.created_by_user_id.is_(None)),
+            )
+        ).all()
+    else:
+        # In the member flow composer, only return forms personally owned by this member.
+        forms = Form.query.filter_by(created_by_user_id=current_user.id).all()
 
     def sort_key(form):
         if form.flow_steps:
@@ -838,8 +904,9 @@ def admin_forms():
             "file_path": form.file_path,
             "content_json": _resolve_form_content(form),
             "is_active": form.is_active,
-            "scope": "organization" if form.organization_id else "global",
+            "scope": "personal" if form.created_by_user_id else ("organization" if form.organization_id else "global"),
             "organization_id": form.organization_id,
+            "created_by_user_id": form.created_by_user_id,
             "created_at": form.created_at.isoformat() if form.created_at else None,
             "updated_at": form.updated_at.isoformat() if form.updated_at else None,
             "flows": [s.flow.name for s in sorted(form.flow_steps, key=lambda s: s.flow.name)],
@@ -859,8 +926,11 @@ def admin_form_create():
     if error:
         return error
     role_name = current_user.role.name if current_user.role else ""
-    if role_name not in ["admin", "superadmin"]:
-        return jsonify({"error": "Forbidden: Administrator access required."}), 403
+    is_personal = role_name not in ["admin", "superadmin"]
+    if is_personal and not user_can_create_flows(current_user):
+        return jsonify({"error": "Forbidden: Flow creation permission required."}), 403
+    if is_personal and not current_user.organization_id:
+        return jsonify({"error": "Personal forms require an organization account."}), 400
     payload = request.get_json(silent=True) or {}
     try:
         form = create_form(
@@ -868,16 +938,21 @@ def admin_form_create():
             description=(payload.get("description") or "").strip() or None,
             content_json=payload.get("content_json") or "{}",
             is_active=bool(payload.get("is_active", True)),
+            slug=(payload.get("slug") or None) if is_personal else None,
         )
         if role_name != "superadmin" and current_user.organization_id:
-            form.organization_id = current_user.organization_id
+            if is_personal:
+                form.created_by_user_id = current_user.id
+            else:
+                form.organization_id = current_user.organization_id
             db.session.commit()
         return jsonify({
             "item": {
                 "id": form.id,
                 "slug": form.slug,
-                "scope": "organization" if form.organization_id else "global",
+                "scope": "personal" if form.created_by_user_id else ("organization" if form.organization_id else "global"),
                 "organization_id": form.organization_id,
+                "created_by_user_id": form.created_by_user_id,
             }
         }), 201
     except InvalidFormError as exc:
@@ -888,14 +963,13 @@ def admin_form_create():
 
 @api.put("/api/admin/forms/<form_id>")
 def admin_form_update(form_id: str):
-    current_user, error = _require_admin()
+    current_user, error = _require_auth()
     if error:
         return error
     form = find_form_by_id_or_slug(form_id)
     if not form:
         return jsonify({"error": "Form not found"}), 404
-    role_name = current_user.role.name if current_user.role else ""
-    if role_name != "superadmin" and form.organization_id != current_user.organization_id:
+    if not user_can_manage_form(current_user, form):
         return jsonify({"error": "Forbidden: You cannot modify forms outside your organization."}), 403
     payload = request.get_json(silent=True) or {}
     try:
@@ -1139,7 +1213,11 @@ def list_flows():
     id_to_flow = {f.id: f for f in db_flows if f.id}
     
     if current_user.role.name == "superadmin":
-        raw_items = all_flows
+        raw_items = []
+        for item in all_flows:
+            db_flow = slug_to_flow.get(item.get("id")) or id_to_flow.get(item.get("id"))
+            if not db_flow or not db_flow.created_by_user_id or db_flow.created_by_user_id == current_user.id:
+                raw_items.append(item)
     else:
         allowed_flow_ids = {
             access.flow_id for access in OrganizationFlowAccess.query.filter_by(
@@ -1150,6 +1228,9 @@ def list_flows():
             org_flows = Flow.query.filter_by(organization_id=current_user.organization_id).all()
             for of in org_flows:
                 allowed_flow_ids.add(of.id)
+        allowed_flow_ids.update(
+            flow.id for flow in Flow.query.filter_by(created_by_user_id=current_user.id).all()
+        )
 
         allowed_flow_slugs = {
             f.slug for f in Flow.query.filter(Flow.id.in_(allowed_flow_ids)).all() if f.slug
@@ -1163,8 +1244,9 @@ def list_flows():
         if db_f:
             f_copy["dbId"] = db_f.id
             f_copy["organization_id"] = db_f.organization_id
-            f_copy["scope"] = "organization" if db_f.organization_id else "global"
+            f_copy["scope"] = "personal" if db_f.created_by_user_id else ("organization" if db_f.organization_id else "global")
             f_copy["auto_next_step"] = db_f.auto_next_step
+            f_copy["created_by_user_id"] = db_f.created_by_user_id
         else:
             f_copy["organization_id"] = None
             f_copy["scope"] = "global"
@@ -1187,7 +1269,8 @@ def get_flow(flow_id: str):
             auto_next = True
         data["auto_next_step"] = auto_next
         data["organization_id"] = db_flow.organization_id
-        data["scope"] = "organization" if db_flow.organization_id else "global"
+        data["scope"] = "personal" if db_flow.created_by_user_id else ("organization" if db_flow.organization_id else "global")
+        data["created_by_user_id"] = db_flow.created_by_user_id
     elif flow_id in ["stretch_guide", "stretch-guide"]:
         data["auto_next_step"] = True
         data["scope"] = "global"
@@ -1261,10 +1344,13 @@ def admin_flows():
         return error
     role_name = current_user.role.name if current_user.role else ""
     if role_name == "superadmin":
-        flows = Flow.query.order_by(Flow.name.asc()).all()
+        flows = Flow.query.filter(Flow.created_by_user_id.is_(None)).order_by(Flow.name.asc()).all()
     else:
         flows = Flow.query.filter(
-            (Flow.organization_id == current_user.organization_id) | (Flow.organization_id.is_(None))
+            or_(
+                Flow.organization_id == current_user.organization_id,
+                (Flow.organization_id.is_(None) & Flow.created_by_user_id.is_(None)),
+            )
         ).order_by(Flow.name.asc()).all()
     items = [
         {
@@ -1274,8 +1360,9 @@ def admin_flows():
             "description": flow.description,
             "file_path": flow.file_path,
             "is_active": flow.is_active,
-            "scope": "organization" if flow.organization_id else "global",
+            "scope": "personal" if flow.created_by_user_id else ("organization" if flow.organization_id else "global"),
             "organization_id": flow.organization_id,
+            "created_by_user_id": flow.created_by_user_id,
             "auto_next_step": flow.auto_next_step,
             "model_configuration": flow.model_configuration,
             "created_at": flow.created_at.isoformat() if flow.created_at else None,
@@ -1288,13 +1375,17 @@ def admin_flows():
 
 @api.get("/api/admin/flows/<flow_id>")
 def admin_flow_detail(flow_id: str):
-    current_user, error = _require_admin()
+    current_user, error = _require_auth()
     if error:
         return error
     flow = Flow.query.filter((Flow.id == flow_id) | (Flow.slug == flow_id)).first()
     if not flow:
         return jsonify({"error": "Flow not found"}), 404
     role_name = current_user.role.name if current_user.role else ""
+    if role_name not in ["admin", "superadmin"] and not user_can_manage_flow(current_user, flow):
+        return jsonify({"error": "Forbidden: Flow creation permission required."}), 403
+    if flow.created_by_user_id and flow.created_by_user_id != current_user.id:
+        return jsonify({"error": "Forbidden"}), 403
     if role_name != "superadmin" and flow.organization_id and flow.organization_id != current_user.organization_id:
         return jsonify({"error": "Forbidden: Access to this flow is restricted to its organization."}), 403
     steps = [
@@ -1303,6 +1394,7 @@ def admin_flow_detail(flow_id: str):
             "form_id": step.form_id,
             "form_name": step.form.name if step.form else None,
             "form_slug": step.form.slug if step.form else None,
+            "form_created_by_user_id": step.form.created_by_user_id if step.form else None,
             "step_number": step.step_number,
             "is_required": step.is_required,
         }
@@ -1317,8 +1409,9 @@ def admin_flow_detail(flow_id: str):
             "content_json": flow.content_json,
             "file_path": flow.file_path,
             "is_active": flow.is_active,
-            "scope": "organization" if flow.organization_id else "global",
+            "scope": "personal" if flow.created_by_user_id else ("organization" if flow.organization_id else "global"),
             "organization_id": flow.organization_id,
+            "created_by_user_id": flow.created_by_user_id,
             "auto_next_step": flow.auto_next_step,
             "model_configuration": flow.model_configuration,
             "steps": steps,
@@ -1337,7 +1430,10 @@ def admin_flow_create():
         return jsonify({"error": "Forbidden: You do not have permission to create flows."}), 403
     payload = request.get_json(silent=True) or {}
     role_name = current_user.role.name if current_user.role else ""
-    org_id = current_user.organization_id if role_name != "superadmin" else None
+    is_personal = role_name not in ["admin", "superadmin"]
+    org_id = current_user.organization_id if role_name == "admin" else None
+    if role_name != "superadmin" and not current_user.organization_id:
+        return jsonify({"error": "A flow must belong to an organization or a signed-in user."}), 400
     try:
         flow = create_flow(
             name=(payload.get("name") or "").strip(),
@@ -1350,6 +1446,8 @@ def admin_flow_create():
             flow.organization_id = org_id
             access = OrganizationFlowAccess(organization_id=org_id, flow_id=flow.id)
             db.session.add(access)
+        if is_personal:
+            flow.created_by_user_id = current_user.id
         if "auto_next_step" in payload:
             flow.auto_next_step = bool(payload["auto_next_step"]) if payload["auto_next_step"] is not None else None
         db.session.commit()
@@ -1357,8 +1455,9 @@ def admin_flow_create():
             "item": {
                 "id": flow.id,
                 "slug": flow.slug,
-                "scope": "organization" if flow.organization_id else "global",
+                "scope": "personal" if flow.created_by_user_id else ("organization" if flow.organization_id else "global"),
                 "organization_id": flow.organization_id,
+                "created_by_user_id": flow.created_by_user_id,
             }
         }), 201
     except InvalidFlowError as exc:
@@ -1369,14 +1468,14 @@ def admin_flow_create():
 
 @api.put("/api/admin/flows/<flow_id>")
 def admin_flow_update(flow_id: str):
-    current_user, error = _require_admin()
+    current_user, error = _require_auth()
     if error:
         return error
     flow = Flow.query.filter((Flow.id == flow_id) | (Flow.slug == flow_id)).first()
     if not flow:
         return jsonify({"error": "Flow not found"}), 404
     role_name = current_user.role.name if current_user.role else ""
-    if role_name != "superadmin" and flow.organization_id != current_user.organization_id:
+    if not user_can_manage_flow(current_user, flow):
         return jsonify({"error": "Forbidden: You cannot modify flows outside your organization."}), 403
     payload = request.get_json(silent=True) or {}
     try:
@@ -1409,16 +1508,24 @@ def admin_flow_delete_empty():
 
 @api.delete("/api/admin/flows/<flow_id>")
 def admin_flow_delete(flow_id: str):
-    current_user, error = _require_admin()
+    current_user, error = _require_auth()
     if error:
         return error
     if not flow_id or not flow_id.strip():
+        role_name = current_user.role.name if current_user.role else ""
+        if role_name not in ["admin", "superadmin"]:
+            return jsonify({"error": "Forbidden"}), 403
         return jsonify({"ok": True, "message": "No flow ID specified"}), 200
     flow = Flow.query.filter((Flow.id == flow_id) | (Flow.slug == flow_id)).first()
     if not flow:
         return jsonify({"ok": True, "message": "Flow not found or already deleted"}), 200
     role_name = current_user.role.name if current_user.role else ""
-    if role_name != "superadmin" and flow.organization_id != current_user.organization_id:
+    if flow.created_by_user_id:
+        if flow.created_by_user_id != current_user.id:
+            return jsonify({"error": "Forbidden: You can only delete your own personal flows."}), 403
+    elif role_name not in ["admin", "superadmin"]:
+        return jsonify({"error": "Forbidden"}), 403
+    elif role_name != "superadmin" and flow.organization_id != current_user.organization_id:
         return jsonify({"error": "Forbidden: You cannot delete flows outside your organization."}), 403
     try:
         delete_flow(flow.id)
@@ -1429,14 +1536,13 @@ def admin_flow_delete(flow_id: str):
 
 @api.post("/api/admin/flows/<flow_id>/steps")
 def admin_flow_add_step(flow_id: str):
-    current_user, error = _require_admin()
+    current_user, error = _require_auth()
     if error:
         return error
     flow = Flow.query.filter((Flow.id == flow_id) | (Flow.slug == flow_id)).first()
     if not flow:
         return jsonify({"error": "Flow not found"}), 404
-    role_name = current_user.role.name if current_user.role else ""
-    if role_name != "superadmin" and flow.organization_id != current_user.organization_id:
+    if not user_can_manage_flow(current_user, flow):
         return jsonify({"error": "Forbidden: You cannot modify flows outside your organization."}), 403
     payload = request.get_json(silent=True) or {}
     form_id = (payload.get("form_id") or "").strip()
@@ -1446,6 +1552,10 @@ def admin_flow_add_step(flow_id: str):
     form = find_form_by_id_or_slug(form_id)
     if not form:
         return jsonify({"error": "Form not found"}), 404
+    if form.created_by_user_id and form.created_by_user_id != current_user.id:
+        return jsonify({"error": "Personal forms can only be used by their creator."}), 403
+    if form.created_by_user_id and not flow.created_by_user_id:
+        return jsonify({"error": "Personal forms can only be added to personal flows."}), 400
     next_step_number = db.session.query(db.func.max(FlowFormStep.step_number)).filter_by(flow_id=flow.id).scalar() or 0
     db.session.add(
         FlowFormStep(
@@ -1461,14 +1571,13 @@ def admin_flow_add_step(flow_id: str):
 
 @api.delete("/api/admin/flows/<flow_id>/steps/<form_id>")
 def admin_flow_remove_step(flow_id: str, form_id: str):
-    current_user, error = _require_admin()
+    current_user, error = _require_auth()
     if error:
         return error
     flow = Flow.query.filter((Flow.id == flow_id) | (Flow.slug == flow_id)).first()
     if not flow:
         return jsonify({"error": "Flow not found"}), 404
-    role_name = current_user.role.name if current_user.role else ""
-    if role_name != "superadmin" and flow.organization_id != current_user.organization_id:
+    if not user_can_manage_flow(current_user, flow):
         return jsonify({"error": "Forbidden: You cannot modify flows outside your organization."}), 403
     step = FlowFormStep.query.filter_by(flow_id=flow.id, form_id=form_id).first()
     if not step:
@@ -1480,14 +1589,13 @@ def admin_flow_remove_step(flow_id: str, form_id: str):
 
 @api.put("/api/admin/flows/<flow_id>/steps/reorder")
 def admin_flow_reorder_steps(flow_id: str):
-    current_user, error = _require_admin()
+    current_user, error = _require_auth()
     if error:
         return error
     flow = Flow.query.filter((Flow.id == flow_id) | (Flow.slug == flow_id)).first()
     if not flow:
         return jsonify({"error": "Flow not found"}), 404
-    role_name = current_user.role.name if current_user.role else ""
-    if role_name != "superadmin" and flow.organization_id != current_user.organization_id:
+    if not user_can_manage_flow(current_user, flow):
         return jsonify({"error": "Forbidden: You cannot modify flows outside your organization."}), 403
     payload = request.get_json(silent=True) or {}
     steps_data = payload.get("steps", [])
@@ -1606,9 +1714,20 @@ def update_organization(organization_id: str):
     if "auto_next_step" in data:
         organization.auto_next_step = bool(data["auto_next_step"])
     if "allow_user_create_flows" in data:
-        organization.allow_user_create_flows = bool(data["allow_user_create_flows"])
+        allow_create = bool(data["allow_user_create_flows"])
+        if allow_create != bool(organization.allow_user_create_flows):
+            organization.allow_user_create_flows = allow_create
+            for member in organization.users:
+                if member.role and member.role.name not in ["admin", "superadmin"]:
+                    member.can_create_flows = allow_create
+
     if "allow_user_share_flows" in data:
-        organization.allow_user_share_flows = bool(data["allow_user_share_flows"])
+        allow_share = bool(data["allow_user_share_flows"])
+        if allow_share != bool(organization.allow_user_share_flows):
+            organization.allow_user_share_flows = allow_share
+            for member in organization.users:
+                if member.role and member.role.name not in ["admin", "superadmin"]:
+                    member.can_share_flows = allow_share
 
     db.session.commit()
     return _serialize_organization_detail(organization)
@@ -1643,6 +1762,8 @@ def admin_organization_add_flow(organization_id: str):
 
     organization = Organization.query.get_or_404(organization_id)
     flow = Flow.query.get_or_404(flow_id)
+    if flow.created_by_user_id:
+        return jsonify({"error": "Personal flows cannot be assigned to an organization."}), 400
     existing = OrganizationFlowAccess.query.filter_by(
         organization_id=organization.id,
         flow_id=flow.id,

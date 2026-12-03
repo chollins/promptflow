@@ -207,6 +207,7 @@ def _execute_step(
         user_prompt=rendered_prompt,
         model=effective_model.name,
         temperature=effective_model.temperature,
+        provider=effective_model.provider,
     )
     completed_at = datetime.utcnow()
 

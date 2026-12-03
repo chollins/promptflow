@@ -22,6 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
+import { authService, AuthUser } from "@/lib/auth";
 
 type UserItem = {
   id: string;
@@ -71,6 +72,7 @@ export default function UsersPage() {
   const [editForm, setEditForm] = useState<UserForm>({ name: "", role: "member", status: "active" });
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
 
   async function refresh() {
     const data = await apiGet<{ items: UserItem[] }>("/users");
@@ -83,6 +85,7 @@ export default function UsersPage() {
     refresh()
       .catch(() => active && setItems([]))
       .finally(() => active && setLoading(false));
+    authService.getMe().then((me) => active && setCurrentUser(me)).catch(() => { });
     return () => {
       active = false;
     };
@@ -544,7 +547,12 @@ export default function UsersPage() {
             </Field>
 
             <div className="border-t border-border pt-3 space-y-2.5">
-              <div className="text-xs font-semibold text-foreground">Flow Permissions Override</div>
+              <div>
+                <div className="text-xs font-semibold text-foreground">Flow Permissions Override</div>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  When organization-level config is unchecked, enabling these options overrides the organization default for this user. If organization config is checked, it overrides member-level settings.
+                </p>
+              </div>
               <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
                 <input
                   type="checkbox"
@@ -557,7 +565,14 @@ export default function UsersPage() {
                   }
                   className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary"
                 />
-                <span>Can create flows</span>
+                <span className="flex items-center gap-1.5">
+                  <span>Can create flows</span>
+                  {currentUser?.organization_settings?.allow_user_create_flows && (
+                    <span className="text-[10px] text-muted-foreground font-normal">
+                      (Currently enabled org-wide)
+                    </span>
+                  )}
+                </span>
               </label>
               <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
                 <input
@@ -571,7 +586,14 @@ export default function UsersPage() {
                   }
                   className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary"
                 />
-                <span>Can share flows</span>
+                <span className="flex items-center gap-1.5">
+                  <span>Can share flows</span>
+                  {currentUser?.organization_settings?.allow_user_share_flows && (
+                    <span className="text-[10px] text-muted-foreground font-normal">
+                      (Currently enabled org-wide)
+                    </span>
+                  )}
+                </span>
               </label>
             </div>
           </div>

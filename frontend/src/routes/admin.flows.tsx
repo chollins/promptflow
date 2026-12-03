@@ -18,8 +18,9 @@ type FlowItem = {
   content_json?: string | null;
   file_path: string;
   is_active: boolean;
-  scope?: "organization" | "global";
+  scope?: "organization" | "global" | "personal";
   organization_id?: string | null;
+  created_by_user_id?: string | null;
 };
 
 type FlowFormState = {
@@ -45,7 +46,7 @@ export default function FlowsCatalog() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [form, setForm] = useState<FlowFormState>(EMPTY_FORM);
-  const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "organization">("all");
+  const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "organization" | "personal">("all");
   const filteredItems = items.filter((item) => matchesScope(item, scopeFilter));
 
   async function refresh() {
@@ -151,7 +152,7 @@ export default function FlowsCatalog() {
             <Workflow className="h-4 w-4" />
             Flows Catalog
           </div>
-          <div className="mb-4"><ScopeFilter value={scopeFilter} onChange={setScopeFilter} /></div>
+          <div className="mb-4"><ScopeFilter value={scopeFilter} onChange={setScopeFilter} includePersonal /></div>
           {loading ? (
             <div className="text-sm text-muted-foreground">Loading flows...</div>
           ) : filteredItems.length === 0 ? (
@@ -166,7 +167,11 @@ export default function FlowsCatalog() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-medium text-foreground">{item.name}</span>
-                      {item.scope === "organization" || item.organization_id ? (
+                      {item.scope === "personal" || item.created_by_user_id ? (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20 shrink-0">
+                          Personal
+                        </span>
+                      ) : item.scope === "organization" || item.organization_id ? (
                         <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-primary/10 text-primary border border-primary/20 shrink-0">
                           Organization
                         </span>

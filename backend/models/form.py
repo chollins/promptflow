@@ -44,6 +44,13 @@ class Form(db.Model, UUIDMixin, TimestampMixin):
         nullable=True,
     )
 
+    created_by_user_id = db.Column(
+        db.String(36),
+        db.ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+
 
     flow_steps = db.relationship(
         "FlowFormStep",

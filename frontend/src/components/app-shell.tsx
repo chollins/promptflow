@@ -69,7 +69,8 @@ const ALL_ITEMS: NavItem[] = [
 ];
 
 const ROUTE_PERMISSIONS: Array<{ prefix: string; roles: Array<"admin" | "user" | "member" | "superadmin"> }> = [
-  { prefix: "/admin/flows", roles: ["admin", "superadmin"] },
+  // Members can open the composer for personal flows they own; the API enforces ownership.
+  { prefix: "/admin/flows", roles: ["admin", "member", "user", "superadmin"] },
   { prefix: "/admin/forms", roles: ["admin", "superadmin"] },
   { prefix: "/admin", roles: ["superadmin"] },
   { prefix: "/organization", roles: ["admin"] },
@@ -85,7 +86,7 @@ const ROUTE_PERMISSIONS: Array<{ prefix: string; roles: Array<"admin" | "user" |
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useLocation().pathname;
   const navigate = useNavigate();
-  const [role, setRole] = useState<"admin" | "user" | "superadmin" | null>(null);
+  const [role, setRole] = useState<"admin" | "user" | "member" | "superadmin" | null>(null);
   const [name, setName] = useState<string | null>(null);
   const [buildSha, setBuildSha] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -107,7 +108,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       .getMe()
       .then((user) => {
         if (!active) return;
-        setRole((user.role as "admin" | "user" | "superadmin" | null) ?? null);
+        setRole((user.role as "admin" | "user" | "member" | "superadmin" | null) ?? null);
         setName(user.name || null);
       })
       .catch(() => {
@@ -236,7 +237,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               PromptFlow
             </Link>
           </div>
-          <main className=" px-6 py-8 md:px-10 md:py-10">
+          <main className="min-w-0 px-4 py-5 sm:px-6 sm:py-8 md:px-10 md:py-10">
             {children}
           </main>
         </SidebarInset>
@@ -280,12 +281,12 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex items-start justify-between gap-4">
-      <div>
+    <div className="mb-6 flex flex-col items-start justify-between gap-3 sm:flex-row sm:gap-4">
+      <div className="min-w-0">
         <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{title}</h1>
         {description && <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>}
       </div>
-      {actions && <div className="flex shrink-0 gap-2">{actions}</div>}
+      {actions && <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:shrink-0">{actions}</div>}
     </div>
   );
 }

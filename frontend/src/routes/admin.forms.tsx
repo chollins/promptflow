@@ -45,8 +45,9 @@ type FormItem = {
   updated_at?: string | null;
   flows?: string[];
   flow_details?: FlowDetail[];
-  scope?: "organization" | "global";
+  scope?: "organization" | "global" | "personal";
   organization_id?: string | null;
+  created_by_user_id?: string | null;
 };
 
 type FormState = {
@@ -226,7 +227,7 @@ export default function AdminFormsPage() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
-  const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "organization">("all");
+  const [scopeFilter, setScopeFilter] = useState<"all" | "global" | "organization" | "personal">("all");
 
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
@@ -341,7 +342,7 @@ export default function AdminFormsPage() {
             </div>
 
             {/* Status Tabs */}
-            <ScopeFilter value={scopeFilter} onChange={setScopeFilter} />
+            <ScopeFilter value={scopeFilter} onChange={setScopeFilter} includePersonal />
             <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border text-xs shrink-0">
               <span className="text-muted-foreground px-2 font-medium">Status:</span>
               {(["all", "active", "inactive"] as const).map((st) => (
@@ -405,7 +406,11 @@ export default function AdminFormsPage() {
                           <div className="min-w-0 max-w-sm sm:max-w-md">
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className="font-semibold text-foreground truncate">{item.name}</span>
-                              {item.scope === "organization" || item.organization_id ? (
+                              {item.scope === "personal" || item.created_by_user_id ? (
+                                <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20 shrink-0">
+                                  Personal
+                                </span>
+                              ) : item.scope === "organization" || item.organization_id ? (
                                 <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-primary/10 text-primary border border-primary/20 shrink-0">
                                   Organization
                                 </span>

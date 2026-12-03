@@ -15,7 +15,22 @@ function getStorageKey(userId?: string | null): string {
 
 export function getPersonalForms(userId?: string | null): PersonalForm[] {
   try {
-    const raw = localStorage.getItem(getStorageKey(userId));
+    const userKey = getStorageKey(userId);
+    let raw = localStorage.getItem(userKey);
+    // Older builds received /auth/me as { id }, but expected { user: { id } }.
+    // Those forms were saved under "default"; attach them to the first signed-in account once.
+    if (!raw && userId && userId.trim()) {
+      const legacyKey = getStorageKey(null);
+      const legacyRaw = localStorage.getItem(legacyKey);
+      if (legacyRaw) {
+        const legacyForms = JSON.parse(legacyRaw);
+        if (Array.isArray(legacyForms)) {
+          localStorage.setItem(userKey, legacyRaw);
+          localStorage.removeItem(legacyKey);
+          raw = legacyRaw;
+        }
+      }
+    }
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];

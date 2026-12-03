@@ -60,10 +60,12 @@ def execute_prompt_form(
     rendered_prompt = _render_prompt_with_validation(form.prompt.user, merged_values)
     
     model_name = form.model.name
+    model_provider = form.model.provider
     temperature = form.model.temperature
     if model_override:
         if isinstance(model_override, dict):
             model_name = model_override.get("name") or model_override.get("model") or model_name
+            model_provider = model_override.get("provider") or model_provider
             if "temperature" in model_override:
                 try:
                     temperature = float(model_override["temperature"])
@@ -77,6 +79,7 @@ def execute_prompt_form(
         user_prompt=rendered_prompt,
         model=model_name,
         temperature=temperature,
+        provider=model_provider,
     )
     completed_at = datetime.utcnow()
     debug = {}
@@ -104,9 +107,9 @@ def execute_prompt_form(
         }
     if "model" in diagnostic_capabilities:
         debug["model_configuration"] = {
-            "provider": form.model.provider,
-            "name": form.model.name,
-            "temperature": form.model.temperature,
+            "provider": model_provider,
+            "name": model_name,
+            "temperature": temperature,
         }
     if "output_schema" in diagnostic_capabilities:
         debug["output_schema"] = {

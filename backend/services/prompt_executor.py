@@ -116,9 +116,15 @@ def extract_clean_image_prompt(system_prompt: str, user_prompt: str) -> tuple[st
     return cleaned, "", "16:9"
 
 
-def execute_prompt(system_prompt: str, user_prompt: str, model: str = "gpt-4o-mini", temperature: float = 0.7) -> str:
+def execute_prompt(
+    system_prompt: str,
+    user_prompt: str,
+    model: str = "gpt-4o-mini",
+    temperature: float = 0.7,
+    provider: str | None = None,
+) -> str:
     # Handle Leonardo.AI image generation models
-    if "leonardo" in model.lower():
+    if (provider or "").lower() == "leonardo" or "leonardo" in model.lower():
         try:
             try:
                 from services.adapters.leonardo_adapter import LeonardoAdapter

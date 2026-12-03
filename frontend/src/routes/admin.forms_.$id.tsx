@@ -16,8 +16,9 @@ type FormDetail = {
   description: string | null;
   content_json: string | null;
   is_active: boolean;
-  scope?: "organization" | "global";
+  scope?: "organization" | "global" | "personal";
   organization_id?: string | null;
+  created_by_user_id?: string | null;
 };
 
 export default function FormDetailView() {
@@ -27,9 +28,13 @@ export default function FormDetailView() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState<FormDetail | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     let active = true;
+    apiGet<{ role?: string | null }>("/auth/me")
+      .then((user) => active && setIsAdmin(user.role === "admin" || user.role === "superadmin"))
+      .catch(() => {});
     setLoading(true);
     apiGet<FormDetail>(`/admin/forms/${id}`)
       .then((data) => {
@@ -115,7 +120,11 @@ export default function FormDetailView() {
           title={
             <div className="flex items-center gap-2 flex-wrap">
               <span>{form.name || "Edit Form"}</span>
-              {form.scope === "organization" || form.organization_id ? (
+              {form.scope === "personal" || form.created_by_user_id ? (
+                <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20">
+                  Personal Form
+                </span>
+              ) : form.scope === "organization" || form.organization_id ? (
                 <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-primary/10 text-primary border border-primary/20">
                   Organization Form
                 </span>
@@ -136,9 +145,11 @@ export default function FormDetailView() {
               >
                 <Play className="h-4 w-4 fill-current" /> Run Form
               </Button>
-              <Button variant="outline" className="text-red-500 hover:text-red-600 hover:bg-red-50 gap-2" onClick={handleDelete}>
-                <Trash2 className="h-4 w-4" /> Delete Form
-              </Button>
+              {isAdmin && (
+                <Button variant="outline" className="text-red-500 hover:text-red-600 hover:bg-red-50 gap-2" onClick={handleDelete}>
+                  <Trash2 className="h-4 w-4" /> Delete Form
+                </Button>
+              )}
             </div>
           }
         />

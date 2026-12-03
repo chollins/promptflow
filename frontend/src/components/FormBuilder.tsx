@@ -396,7 +396,7 @@ export function FormBuilder({
   return (
     <div className="space-y-4">
       {/* Mode Selector: Visual Builder vs Raw JSON */}
-      <div className="flex items-center justify-between border-b border-border pb-2">
+      <div className="flex flex-col gap-2 border-b border-border pb-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
           <Button
             type="button"
@@ -635,7 +635,7 @@ export function FormBuilder({
           )}
 
           {/* Sub Navigation */}
-          <div className="flex items-center gap-1.5 p-1 bg-muted/40 rounded-lg border border-border/50 text-xs">
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-muted/40 rounded-lg border border-border/50 text-xs sm:flex sm:items-center">
             <button
               type="button"
               onClick={() => setVisualSubTab("fields")}
@@ -679,8 +679,8 @@ export function FormBuilder({
           </div>
 
           {/* Form Identifier (Slug) */}
-          <div className="flex items-center gap-3 px-3 py-2 rounded-lg bg-muted/20 border border-border/50 text-xs">
-            <span className="font-semibold text-foreground/80 shrink-0">Runtime Identifier (ID / Slug):</span>
+          <div className="flex flex-col gap-2 px-3 py-2 rounded-lg bg-muted/20 border border-border/50 text-xs sm:flex-row sm:items-center sm:gap-3">
+            <span className="font-semibold text-foreground/80">Runtime Identifier (ID / Slug):</span>
             <Input
               value={formData.id}
               onChange={(e) =>
@@ -690,7 +690,7 @@ export function FormBuilder({
                 }))
               }
               placeholder="e.g. meeting-summary"
-              className="h-7 text-xs font-mono max-w-xs"
+              className="h-9 w-full text-xs font-mono sm:h-7 sm:max-w-xs"
             />
             <span className="text-[11px] text-muted-foreground hidden sm:inline">
               Used for URLs and execution routing
@@ -700,14 +700,14 @@ export function FormBuilder({
           {/* TAB 1: FIELDS COMPOSER */}
           {visualSubTab === "fields" && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h3 className="text-sm font-semibold text-foreground">Form Inputs</h3>
                   <p className="text-xs text-muted-foreground">
                     Add the input fields users will fill out when executing this form.
                   </p>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {formData.fields.length > 1 && (
                     <>
                       <Button
@@ -769,7 +769,7 @@ export function FormBuilder({
                       >
                         {/* Header bar (Clickable to collapse/expand) */}
                         <div
-                          className="flex items-center justify-between gap-2 border-b border-border/50 pb-2.5 cursor-pointer select-none"
+                          className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2.5 cursor-pointer select-none"
                           onClick={() => toggleFieldExpanded(field.id)}
                         >
                           <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1014,7 +1014,7 @@ export function FormBuilder({
                                 <summary className="font-medium text-xs text-foreground/80">
                                   Dynamic Step Data Source (For multi-step flows)
                                 </summary>
-                                <div className="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-border/30">
+                                <div className="grid grid-cols-1 gap-2 mt-2 pt-2 border-t border-border/30 sm:grid-cols-2">
                                   <div className="space-y-1">
                                     <label className="text-[11px] text-foreground/70">Previous Step ID</label>
                                     <Input
