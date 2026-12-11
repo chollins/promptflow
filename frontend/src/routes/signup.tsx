@@ -26,12 +26,12 @@ export default function SignupPage() {
   const [invite, setInvite] = useState<InvitationInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({ name: "", password: "", confirmPassword: "" });
+  const [email, setEmail] = useState("");
 
   useEffect(() => {
     let active = true;
     if (!token) {
       setLoading(false);
-      setError("Missing invitation token.");
       return;
     }
 
@@ -48,6 +48,23 @@ export default function SignupPage() {
       active = false;
     };
   }, [token]);
+
+  async function handleTrialSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    try {
+      if (!form.name.trim() || !email.trim()) throw new Error("Name and email are required.");
+      if (form.password.length < 8) throw new Error("Password must be at least 8 characters.");
+      if (form.password !== form.confirmPassword) throw new Error("Passwords do not match.");
+      await apiPost("/auth/signup", { name: form.name.trim(), email: email.trim(), password: form.password });
+      setAccepted(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create account");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -79,11 +96,26 @@ export default function SignupPage() {
           <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-foreground text-background">
             <CheckCircle2 className="h-6 w-6" />
           </div>
-          <p className="mb-6 text-sm text-muted-foreground">
-            You can now login with your new account.
-          </p>
+          <p className="mb-6 text-sm text-muted-foreground">Your PromptFlow Demo account is ready. Log in to explore sample flows and create one of your own.</p>
           <Button onClick={() => void navigate("/login")}>Go to Login</Button>
         </div>
+      </AuthLayout>
+    );
+  }
+
+  if (!token) {
+    return (
+      <AuthLayout title="Try PromptFlow" subtitle="Create a free account to explore sample flows and build one of your own.">
+        <form onSubmit={handleTrialSubmit} className="space-y-5">
+          <Field label="Name"><Input value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} placeholder="Your name" required /></Field>
+          <Field label="Email"><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" required /></Field>
+          <Field label="Password" hint="At least 8 characters"><Input type="password" value={form.password} onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))} minLength={8} required /></Field>
+          <Field label="Confirm Password"><Input type="password" value={form.confirmPassword} onChange={(e) => setForm((p) => ({ ...p, confirmPassword: e.target.value }))} required /></Field>
+          {error && <div className="text-sm text-red-600">{error}</div>}
+          <Button type="submit" className="w-full" disabled={submitting}>{submitting ? "Creating account..." : "Create free account"}</Button>
+          <p className="text-center text-xs text-muted-foreground">No organization setup needed.</p>
+        </form>
+        <div className="mt-6 border-t border-border pt-6 text-center text-xs text-muted-foreground">Already have an account? <Link to="/login" className="font-medium text-foreground hover:underline">Log in</Link></div>
       </AuthLayout>
     );
   }

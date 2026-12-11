@@ -129,10 +129,10 @@ export default function LoginPage() {
         </div>
       </form>
       <div className="mt-6 pt-6 border-t border-border text-center text-xs text-muted-foreground">
-        Don't have an organization?{" "}
-        <Link to="/create-organization" className="text-foreground font-medium hover:underline">
-          Create one
-        </Link>
+        New to PromptFlow?{" "}
+        <Link to="/signup" className="text-foreground font-medium hover:underline">Try it free</Link>
+        <span className="mx-2">·</span>
+        <Link to="/create-organization" className="text-muted-foreground hover:text-foreground hover:underline">Create an organization</Link>
       </div>
     </AuthLayout>
   );

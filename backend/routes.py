@@ -462,6 +462,40 @@ def auth_login():
     })
 
 
+@api.post("/api/auth/signup")
+def auth_signup():
+    """Create an individual trial account in the shared PromptFlow Demo org."""
+    data = request.get_json(silent=True) or {}
+    name = (data.get("name") or "").strip()
+    email = (data.get("email") or "").strip().lower()
+    password = data.get("password") or ""
+    if not name or not email or len(password) < 8:
+        return jsonify({"error": "Name, email, and a password of at least 8 characters are required."}), 400
+    if User.query.filter_by(email=email).first():
+        return jsonify({"error": "An account with this email already exists."}), 409
+    role = Role.query.filter_by(name="member").first()
+    if not role:
+        return jsonify({"error": "Sign-up is temporarily unavailable."}), 503
+    org = Organization.query.filter_by(slug="promptflow-demo").first()
+    if not org:
+        org = Organization(name="PromptFlow Demo", slug="promptflow-demo", code="PFDEMO")
+        db.session.add(org)
+        db.session.flush()
+        # Give trial accounts a small curated selection of existing sample flows.
+    existing_access_ids = {a.flow_id for a in OrganizationFlowAccess.query.filter_by(organization_id=org.id).all()}
+    for flow in Flow.query.filter_by(is_active=True).filter(Flow.created_by_user_id.is_(None)).order_by(Flow.name.asc()).all():
+        if len(existing_access_ids) >= 5:
+            break
+        if flow.id not in existing_access_ids:
+            db.session.add(OrganizationFlowAccess(organization_id=org.id, flow_id=flow.id))
+            existing_access_ids.add(flow.id)
+    org.allow_user_create_flows = True
+    user = User(name=name, email=email, password_hash=generate_password_hash(password), role_id=role.id, organization_id=org.id)
+    db.session.add(user)
+    db.session.commit()
+    return jsonify({"message": "Account created. You can now log in."}), 201
+
+
 @api.post("/api/auth/logout")
 def auth_logout():
     current_user = _get_current_user()
@@ -1431,6 +1465,9 @@ def admin_flow_create():
     payload = request.get_json(silent=True) or {}
     role_name = current_user.role.name if current_user.role else ""
     is_personal = role_name not in ["admin", "superadmin"]
+    if is_personal and current_user.organization and current_user.organization.slug == "promptflow-demo":
+        if Flow.query.filter_by(created_by_user_id=current_user.id).count() >= 1:
+            return jsonify({"error": "Demo accounts can create one flow."}), 403
     org_id = current_user.organization_id if role_name == "admin" else None
     if role_name != "superadmin" and not current_user.organization_id:
         return jsonify({"error": "A flow must belong to an organization or a signed-in user."}), 400
