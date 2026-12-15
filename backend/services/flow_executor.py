@@ -211,28 +211,33 @@ def _execute_step(
     )
     completed_at = datetime.utcnow()
 
-    # Parse structured LLM output when the form declares an output schema
+    # Preserve structured JSON output in context even when a form has no
+    # explicit output schema. Dynamic step_output fields consume this value.
     parsed_result: object = result
-    if form.output:
-        try:
-            clean_result = result.strip()
-            if clean_result.startswith("```json"):
-                clean_result = clean_result[7:]
-            elif clean_result.startswith("```"):
-                clean_result = clean_result[3:]
-            if clean_result.endswith("```"):
-                clean_result = clean_result[:-3]
-            clean_result = clean_result.strip()
-
-            parsed_result = json.loads(clean_result)
-            if not isinstance(parsed_result, (dict, list)):
-                raise ValueError("Expected an object or array.")
-        except (json.JSONDecodeError, ValueError) as exc:
+    try:
+        clean_result = result.strip()
+        if clean_result.startswith("```json"):
+            clean_result = clean_result[7:]
+        elif clean_result.startswith("```"):
+            clean_result = clean_result[3:]
+        if clean_result.endswith("```"):
+            clean_result = clean_result[:-3]
+        parsed_result = json.loads(clean_result.strip())
+        if not isinstance(parsed_result, (dict, list)):
+            parsed_result = result
+    except (json.JSONDecodeError, ValueError) as exc:
+        if form.output:
             logger.warning(
-                "LLM output is not valid JSON for step=%s: %s (raw: %.200s)",
-                step.id, exc, result,
+                "Structured output parse failed flow=%s step=%s error=%s raw_preview=%r",
+                flow.id, step.id, exc, result[:200],
             )
-            parsed_result = result  # fall back to raw string
+        parsed_result = result
+
+    logger.info(
+        "Parsed step output flow=%s step=%s parsed_type=%s keys=%s",
+        flow.id, step.id, type(parsed_result).__name__,
+        list(parsed_result.keys()) if isinstance(parsed_result, dict) else None,
+    )
 
     if step.output:
         out_results = _save_output(flow.id, step.output, result)
@@ -269,6 +274,10 @@ def _execute_step(
         user_values=user_values or {},
         raw_result=result,
         parsed_result=parsed_result,
+    )
+    logger.debug(
+        "Step output available flow=%s step=%s context_path=steps.%s.output",
+        flow.id, step.id, step.id,
     )
     logger.info(
         "Step completed flow=%s step=%s user_id=%s role=%s categories=%s in %.1f ms",

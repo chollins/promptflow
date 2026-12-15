@@ -24,6 +24,7 @@ export type RuntimeField = {
   default?: string | null;
   options?: Array<string | { label?: string; value?: string; theme?: string; description?: string }>;
   data_source?: { type: "step_output"; step_id: string; path: string } | null;
+  optionsMessage?: string;
 };
 
 export type RuntimeForm = {
@@ -186,6 +187,9 @@ function FieldEditor({
 
   return (
     <Field label={fieldLabel(field)} hint={field.description || undefined}>
+      {field.optionsMessage && (
+        <div role="status" className="mb-2 text-xs text-muted-foreground">{field.optionsMessage}</div>
+      )}
       <FieldRenderer
         field={field as any}
         value={value}
@@ -410,29 +414,38 @@ export function FlowRunner({ flowId, onDebugSnapshot }: FlowRunnerProps) {
       if (field.data_source?.type === "step_output") {
         const { step_id, path } = field.data_source;
 
-        // DEBUG: log full context to trace the bug
-        // console.group(`[FlowRunner] Dynamic field "${field.id}" — step_id="${step_id}" path="${path}"`);
-        // console.log("context.steps:", (context.steps as any));
         const contextSteps = context.steps as Record<string, any> | undefined;
-        const stepState = contextSteps?.[step_id];
-        // console.log(`context.steps["${step_id}"]`, stepState);
-        // console.log("stepState.output:", stepState?.output);
-        console.groupEnd();
+        const normalizeStepId = (value: string) => value.replace(/[-_]/g, "").toLowerCase();
+        const resolvedStepId = contextSteps?.[step_id]
+          ? step_id
+          : Object.keys(contextSteps ?? {}).find((key) => normalizeStepId(key) === normalizeStepId(step_id));
+        const stepState = resolvedStepId ? contextSteps?.[resolvedStepId] : undefined;
 
         if (!stepState) {
-          return { ...field, options: ["Loading options..."] };
+          console.warn("[FlowRunner] Dynamic options source step not found", {
+            fieldId: field.id, requestedStepId: step_id,
+            availableStepIds: Object.keys(contextSteps ?? {}), path,
+          });
+          return { ...field, options: [], optionsMessage: "Options are unavailable because the source step has not completed." };
         }
 
         const resolved = resolvePath(stepState.output, path);
-        // console.log(`[FlowRunner] resolved path "${path}":`, resolved);
         if (Array.isArray(resolved)) {
           if (resolved.length === 0) {
-            return { ...field, options: ["No options available."] };
+            console.info("[FlowRunner] Dynamic options source returned an empty array", { fieldId: field.id, stepId: resolvedStepId, path });
+            return { ...field, options: [], optionsMessage: "No options are available from the completed source step." };
           }
-          return { ...field, options: resolved.map(String) };
+          const options = resolved.map(String);
+          console.debug("[FlowRunner] Dynamic options loaded", { fieldId: field.id, requestedStepId: step_id, resolvedStepId, path, count: options.length });
+          return { ...field, options, optionsMessage: undefined };
         }
 
-        return { ...field, options: ["Unable to load options."] };
+        console.warn("[FlowRunner] Dynamic options path did not resolve to an array", {
+          fieldId: field.id, requestedStepId: step_id, resolvedStepId, path,
+          outputType: typeof stepState.output,
+          outputKeys: stepState.output && typeof stepState.output === "object" ? Object.keys(stepState.output) : [],
+        });
+        return { ...field, options: [], optionsMessage: "Options could not be loaded from the source step." };
       }
       return field;
     });
