@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 from flask import Flask, request
 
-from config import Config
+from config import Config, ProductionConfig
 from extensions import cors, db, migrate
 from models import (
     Flow,
@@ -31,6 +31,9 @@ def _get_cors_origins() -> list[Any]:
     if raw.strip():
         return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
+    if os.getenv("RENDER", "").lower() == "true":
+        return ["https://promptflow-frontend-lw01.onrender.com"]
+
     return [
         r"^http://localhost:\d+$",
         r"^http://127\.0\.0\.1:\d+$",
@@ -51,9 +54,16 @@ def _origin_is_allowed(origin: str | None) -> bool:
 
 def create_app(config_object: type[Config] | None = None) -> Flask:
     app = Flask(__name__)
-    
-    app.config.from_object(config_object or Config)
-    app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-secret-key")
+
+    render_deploy = os.getenv("RENDER", "").lower() == "true"
+    selected_config = config_object or (ProductionConfig if render_deploy else Config)
+    app.config.from_object(selected_config)
+
+    secret_key = os.getenv("SECRET_KEY")
+    is_production = selected_config is ProductionConfig or render_deploy
+    if is_production and not secret_key:
+        raise RuntimeError("SECRET_KEY must be set to a stable value in production")
+    app.config["SECRET_KEY"] = secret_key or app.config.get("SECRET_KEY") or "dev-secret-key"
     
     from services.diagnostics import parse_diagnostic_config
     app.config["DIAGNOSTICS_SUPERADMIN"] = parse_diagnostic_config(os.getenv("DIAGNOSTICS_SUPERADMIN"), "all")
